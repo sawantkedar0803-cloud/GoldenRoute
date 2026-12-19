@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import Link from "next/link";
 
@@ -16,6 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { newDraft } from "@/data/goldenroute/scenario-seed";
 import { minute } from "@/lib/goldenroute/constants";
 import { effectiveCapacity } from "@/lib/goldenroute/eligibility";
+import { contextId } from "@/lib/goldenroute/network";
 import { clock, duration, matches, requests } from "@/lib/goldenroute/operations";
 import { freshness } from "@/lib/goldenroute/readiness";
 import { ranked } from "@/lib/goldenroute/recommendation";
@@ -38,6 +39,10 @@ export function HospitalDashboard() {
   const results = useGoldenRoute((v) => v.results);
   const [hospital, choose] = useState(
     () =>
+      contextId(
+        s.hospitals.map((x) => x.id),
+        new URLSearchParams(window.location.search).get("hospital"),
+      ) ??
       s.reservations.find((r) => r.state === "pending")?.hospitalId ??
       s.reservations.find((r) => r.state === "confirmed")?.hospitalId ??
       s.hospitals.find((h) => h.id === "H007")?.id ??
@@ -48,15 +53,15 @@ export function HospitalDashboard() {
   const [query, search] = useState("");
   const [review, open] = useState("");
   const [dialog, ask] = useState("");
-  const [running, run] = useState(false);
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => {
-      const a = store.getState();
-      a.expireReservations(a.snapshot.settings.now + 1000);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [running, store]);
+  const running = useGoldenRoute((v) => v.running);
+  const run = store.getState().setRunning;
+  const requested = useGoldenRoute(
+    (v) =>
+      v.history.findLast(
+        (item) =>
+          item.hospitalId === hospital && ["Verification requested", "Availability verified"].includes(item.event),
+      )?.event === "Verification requested",
+  );
   const h = s.hospitals.find((item) => item.id === hospital);
   const now = s.settings.now;
   function reset(conflict: boolean) {
@@ -260,6 +265,7 @@ export function HospitalDashboard() {
             ))}
           </TabsList>
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {requested && <span role="status">Dispatcher requested verification</span>}
             <span className="tabular-nums">Demo · {clock(now)} IST</span>
             <Button variant="outline" size="sm" onClick={() => run(!running)}>
               {running ? "Pause" : "Run clock"}

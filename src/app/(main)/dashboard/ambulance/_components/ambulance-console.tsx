@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 
+import { useRouter, useSearchParams } from "next/navigation";
+
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,6 +13,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { demos, editDraft, newDraft, scenarioSeed } from "@/data/goldenroute/scenario-seed";
 import { corridors } from "@/lib/goldenroute/constants";
 import type { SimulationSettings } from "@/lib/goldenroute/model";
+import { clock } from "@/lib/goldenroute/operations";
 import { candidates, ranked } from "@/lib/goldenroute/recommendation";
 import { useDraft, useGoldenRoute, useGoldenRouteStore } from "@/stores/goldenroute/provider";
 
@@ -23,6 +26,30 @@ import { RouteMap } from "./route-map";
 export function AmbulanceConsole() {
   const store = useGoldenRouteStore();
   const [draft, setDraft] = useDraft();
+  const query = useSearchParams();
+  const router = useRouter();
+  useEffect(() => {
+    if (query.get("new") !== "1") return;
+    const s = store.getState();
+    const d = newDraft(0);
+    let n = 1;
+    while (
+      s.emergencies.some(
+        (e) => e.id === `E${String(n).padStart(3, "0")}` || e.ambulanceId === `A${String(n).padStart(2, "0")}`,
+      )
+    )
+      n++;
+    setDraft({
+      ...d,
+      request: {
+        ...d.request,
+        id: `E${String(n).padStart(3, "0")}`,
+        ambulanceId: `A${String(n).padStart(2, "0")}`,
+        createdAt: s.snapshot.settings.now,
+      },
+    });
+    router.replace("/dashboard/ambulance");
+  }, [query, router, setDraft, store]);
   const { id, ambulanceId, pickup } = draft.request;
   const cases = useGoldenRoute((s) => s.emergencies);
   const completed = cases.some((e) => e.id === id && e.status === "completed");
@@ -122,7 +149,9 @@ export function AmbulanceConsole() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-semibold tracking-tight">Ambulance Console</h1>
-            <Badge variant="secondary">{ambulanceId} · Simulation</Badge>
+            <Badge variant="secondary">
+              {ambulanceId} · Simulation {clock(settings.now)} IST
+            </Badge>
             <Badge variant="outline">{connected ? "Browser online" : "Browser offline"}</Badge>
           </div>
           <p className="text-muted-foreground mt-1 text-sm">

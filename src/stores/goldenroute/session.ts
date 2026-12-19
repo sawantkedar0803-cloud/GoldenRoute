@@ -15,11 +15,15 @@ const schema = z.object({
   snapshot: snapshotSchema,
   emergencies: z.array(emergencySchema),
   destinations: z.record(z.string(), z.string()),
+  running: z.boolean().default(false),
+  tracking: z
+    .record(z.string(), z.object({ at: z.int(), ack: z.int().optional(), resolved: z.int().optional() }))
+    .default({}),
   history: z.array(eventSchema),
 });
 export type Data = Omit<z.infer<typeof schema>, "version">;
-export function encode({ snapshot, emergencies, destinations, history }: Data) {
-  return JSON.stringify({ version: 4, snapshot, emergencies, destinations, history });
+export function encode({ snapshot, emergencies, destinations, history, running, tracking }: Data) {
+  return JSON.stringify({ version: 4, snapshot, emergencies, destinations, history, running, tracking });
 }
 export function decode(raw: string): Data {
   const data = schema.parse(JSON.parse(raw));
@@ -46,5 +50,5 @@ export function decode(raw: string): Data {
         throw Error("Invalid hold");
     }
   }
-  return { snapshot: expire(s), emergencies: data.emergencies, destinations: data.destinations, history: data.history };
+  return { ...data, snapshot: expire(s) };
 }

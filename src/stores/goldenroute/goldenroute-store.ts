@@ -10,28 +10,56 @@ import {
   type Snapshot,
   snapshotSchema,
 } from "../../lib/goldenroute/model";
+import { detect, track } from "../../lib/goldenroute/network";
 import { checklist } from "../../lib/goldenroute/operations";
 import { type Recommendation, ranked, recommend } from "../../lib/goldenroute/recommendation";
 import { confirm, expire, requestHold } from "../../lib/goldenroute/reservation";
 import { type Data, decode } from "./session";
 
 function initial(): Data {
-  return { snapshot: createSnapshot(), emergencies: [], destinations: {}, history: [] };
+  return {
+    snapshot: snapshotSchema.parse(createSnapshot()),
+    emergencies: [],
+    destinations: {},
+    history: [],
+    running: false,
+    tracking: {},
+  };
 }
-function derive(data: Data) {
+
+import { localRoute, type RoutingProvider } from "../../lib/goldenroute/routing";
+
+function derive(data: Data, route: RoutingProvider = localRoute) {
   const results: Record<string, Recommendation> = {};
   for (const emergency of data.emergencies) {
     if (["active", "transport"].includes(emergency.status))
-      results[emergency.id] = recommend({ emergency, snapshot: data.snapshot });
+      results[emergency.id] = recommend({ emergency, snapshot: data.snapshot }, route);
   }
-  return { ...data, results, ambulances: [...new Set(data.emergencies.map((e) => e.ambulanceId))] };
+  const issues = detect({ ...data, results });
+  return {
+    ...data,
+    issues,
+    tracking: track(issues, data.tracking, data.snapshot.settings.now),
+    results,
+    ambulances: [...new Set(data.emergencies.map((e) => e.ambulanceId))],
+  };
 }
 
 export function createGoldenRouteStore() {
   return createStore<ReturnType<typeof initialize>>(initialize);
 }
 function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => ReturnType<typeof derive>) {
-  function commit(event: string, changes: Partial<Data>, hospitalId?: string, r?: Reservation) {
+  const routes = new Map<string, ReturnType<RoutingProvider>>();
+  const cached: RoutingProvider = (point, h, s) => {
+    const key = JSON.stringify([point, h.id, h.coordinates, s.conditions[h.corridor] ?? s.traffic, s.comparison]);
+    const hit = routes.get(key);
+    if (hit) return hit;
+    const route = localRoute(point, h, s);
+    if (routes.size > 600) routes.clear();
+    routes.set(key, route);
+    return route;
+  };
+  function commit(event: string, changes: Partial<Data>, hospitalId?: string, r?: Reservation, caseId?: string) {
     const old = get();
     const snapshot = snapshotSchema.parse(changes.snapshot ?? old.snapshot);
     const at = snapshot.settings.now;
@@ -41,7 +69,7 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
         at,
         event,
         hospitalId: r?.hospitalId ?? hospitalId,
-        emergencyId: r?.emergencyId,
+        emergencyId: r?.emergencyId ?? caseId,
         reservationId: r?.id,
       });
     for (const [i, item] of snapshot.reservations.entries()) {
@@ -55,22 +83,27 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
         });
     }
     set(
-      derive({
-        snapshot,
-        history,
-        emergencies: (changes.emergencies ?? old.emergencies).map((e) => {
-          if (e.status === "completed" || e.status === "cancelled") return e;
-          if (snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed"))
-            return { ...e, status: "transport" as const };
-          if (
-            e.status === "transport" &&
-            old.snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed")
-          )
-            return { ...e, status: "active" as const };
-          return e;
-        }),
-        destinations: changes.destinations ?? old.destinations,
-      }),
+      derive(
+        {
+          running: changes.running ?? old.running,
+          tracking: changes.tracking ?? old.tracking,
+          snapshot,
+          history,
+          emergencies: (changes.emergencies ?? old.emergencies).map((e) => {
+            if (e.status === "completed" || e.status === "cancelled") return e;
+            if (snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed"))
+              return { ...e, status: "transport" as const };
+            if (
+              e.status === "transport" &&
+              old.snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed")
+            )
+              return { ...e, status: "active" as const };
+            return e;
+          }),
+          destinations: changes.destinations ?? old.destinations,
+        },
+        cached,
+      ),
     );
   }
   function active(id: string) {
@@ -81,9 +114,16 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
   function updateSettings(patch: Partial<SimulationSettings>) {
     const s = get().snapshot;
     if (patch.now !== undefined && patch.now < s.settings.now) throw new Error("Clock cannot go backwards");
-    commit(Object.keys(patch).length === 1 && patch.now !== undefined ? "" : `Simulation ${JSON.stringify(patch)}`, {
-      snapshot: expire({ ...s, settings: { ...s.settings, ...patch } }),
-    });
+    commit(
+      Object.keys(patch).length === 1 && patch.now !== undefined
+        ? ""
+        : `Simulation · ${Object.entries(patch)
+            .map(([k, v]) => `${k} ${String(v) || "cleared"}`)
+            .join(", ")}`,
+      {
+        snapshot: expire({ ...s, settings: { ...s.settings, ...patch } }),
+      },
+    );
   }
   function acceptEmergency(reservationId: string) {
     const s = get().snapshot;
@@ -140,6 +180,27 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
   }
   return {
     ...derive(initial()),
+    setRunning(running: boolean) {
+      if (get().running !== running) commit(running ? "Clock resumed" : "Clock paused", { running });
+    },
+    tick() {
+      if (get().running) updateSettings({ now: get().snapshot.settings.now + 1000 });
+    },
+    acknowledge(id: string) {
+      const { tracking, snapshot, issues } = get();
+      const i = issues.find((x) => x.id === id);
+      if (!i || tracking[id].ack != null) return;
+      commit(
+        `Acknowledged · ${i.type}`,
+        { tracking: { ...tracking, [id]: { ...tracking[id], ack: snapshot.settings.now } } },
+        i.hospitalId,
+        snapshot.reservations.find((r) => r.id === i.reservationId),
+        i.emergencyId,
+      );
+    },
+    requestVerification(id: string) {
+      if (get().snapshot.hospitals.some((h) => h.id === id)) commit("Verification requested", {}, id);
+    },
     restore(raw: string) {
       set(derive(decode(raw)));
     },
@@ -202,11 +263,23 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     },
     createEmergency(input: EmergencyRequest) {
       const e = emergencySchema.parse(input);
+      if (
+        get().emergencies.some(
+          (item) => item.id !== e.id && item.ambulanceId === e.ambulanceId && get().results[item.id],
+        )
+      )
+        throw Error("Ambulance already assigned");
       if (get().emergencies.some((item) => item.id === e.id)) throw new Error("Duplicate emergency");
-      commit(`Created ${e.id}`, { emergencies: [...get().emergencies, e] });
+      commit(`Created ${e.id}`, { emergencies: [...get().emergencies, e] }, undefined, undefined, e.id);
     },
     updateEmergency(input: EmergencyRequest) {
       const e = emergencySchema.parse(input);
+      if (
+        get().emergencies.some(
+          (item) => item.id !== e.id && item.ambulanceId === e.ambulanceId && get().results[item.id],
+        )
+      )
+        throw Error("Ambulance already assigned");
       active(e.id);
       if (
         get().snapshot.reservations.some(
@@ -216,10 +289,16 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
         throw new Error("Resolve existing requests before editing");
       const destinations = { ...get().destinations };
       delete destinations[e.id];
-      commit(`Updated ${e.id}`, {
-        destinations,
-        emergencies: get().emergencies.map((item) => (item.id === e.id ? e : item)),
-      });
+      commit(
+        `Updated ${e.id}`,
+        {
+          destinations,
+          emergencies: get().emergencies.map((item) => (item.id === e.id ? e : item)),
+        },
+        undefined,
+        undefined,
+        e.id,
+      );
     },
     updateHospitalResources,
     updateSpecialistAvailability(
@@ -296,7 +375,13 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     selectDestination(id: string, hospitalId: string) {
       active(id);
       if (!canSelect(id, hospitalId)) throw new Error("Select an eligible, reachable hospital");
-      commit(`Crew selected ${id} ${hospitalId}`, { destinations: { ...get().destinations, [id]: hospitalId } });
+      commit(
+        `Crew selected ${id} ${hospitalId}`,
+        { destinations: { ...get().destinations, [id]: hospitalId } },
+        hospitalId,
+        undefined,
+        id,
+      );
     },
     updateSettings,
     expireReservations(now: number) {

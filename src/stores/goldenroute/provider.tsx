@@ -22,6 +22,15 @@ type Store = ReturnType<typeof createGoldenRouteStore>;
 const Context = createContext<Store | null>(null);
 const DraftContext = createContext<[Draft, Dispatch<SetStateAction<Draft>>] | null>(null);
 
+function Clock({ store }: { store: Store }) {
+  const running = useStore(store, (s) => s.running);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => store.getState().tick(), 1000);
+    return () => clearInterval(timer);
+  }, [running, store]);
+  return null;
+}
 export function GoldenRouteProvider({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [store] = useState(createGoldenRouteStore);
@@ -62,7 +71,10 @@ export function GoldenRouteProvider({ children }: { children: ReactNode }) {
       warn("Session storage unavailable. Keep this page open.");
     }
   }, [ready, draft]);
-  if (!ready && ["/dashboard/ambulance", "/dashboard/hospital"].includes(path))
+  if (
+    !ready &&
+    ["/dashboard/ambulance", "/dashboard/hospital", "/dashboard/control-room", "/dashboard/default"].includes(path)
+  )
     return <p role="status">Loading simulation…</p>;
   return (
     <Context.Provider value={store}>
@@ -72,6 +84,7 @@ export function GoldenRouteProvider({ children }: { children: ReactNode }) {
             {warning}
           </p>
         )}
+        {ready && <Clock store={store} />}
         {children}
       </DraftContext.Provider>
     </Context.Provider>

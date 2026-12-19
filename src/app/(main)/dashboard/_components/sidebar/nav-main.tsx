@@ -108,19 +108,25 @@ export function NavMain({ items }: NavMainProps) {
           <SidebarMenu>
             <SidebarMenuItem className="flex items-center gap-2">
               <SidebarMenuButton
-                tooltip="Quick Create"
+                asChild
+                tooltip="New Emergency"
                 className="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground min-w-8 duration-200 ease-linear"
               >
-                <PlusCircleIcon />
-                <span>Quick Create</span>
+                <Link href="/dashboard/ambulance?new=1">
+                  <PlusCircleIcon />
+                  <span>New Emergency</span>
+                </Link>
               </SidebarMenuButton>
               <Button
+                asChild
                 size="icon"
                 className="h-9 w-9 shrink-0 group-data-[collapsible=icon]:opacity-0"
                 variant="outline"
               >
-                <MailIcon />
-                <span className="sr-only">Inbox</span>
+                <Link href="/dashboard/hospital">
+                  <MailIcon />
+                  <span className="sr-only">Hospital inbox</span>
+                </Link>
               </Button>
             </SidebarMenuItem>
           </SidebarMenu>

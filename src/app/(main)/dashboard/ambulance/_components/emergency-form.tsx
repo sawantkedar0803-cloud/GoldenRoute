@@ -41,6 +41,12 @@ export function EmergencyForm({ reset, matched, locked }: { reset: () => void; m
     const parsed = emergencySchema.safeParse({ ...e, crewConfirmed: draft.confirmed });
     if (!parsed.success) return report(parsed.error.issues[0].message);
     const actions = store.getState();
+    if (
+      actions.emergencies.some(
+        (e) => e.id !== draft.request.id && e.ambulanceId === draft.request.ambulanceId && actions.results[e.id],
+      )
+    )
+      return report("This ambulance already has an active emergency.");
     try {
       if (actions.emergencies.some((item) => item.id === e.id)) actions.updateEmergency(parsed.data);
       else actions.createEmergency(parsed.data);
@@ -75,7 +81,9 @@ export function EmergencyForm({ reset, matched, locked }: { reset: () => void; m
               <div className="grid grid-cols-[1fr_1.6fr] gap-2">
                 <Choice
                   label="Ambulance"
-                  options={["A01", "A02", "A03"]}
+                  options={[
+                    ...new Set(["A01", "A02", "A03", ...store.getState().ambulances, draft.request.ambulanceId]),
+                  ]}
                   value={e.ambulanceId}
                   change={(ambulanceId) => edit({ ambulanceId })}
                 />
