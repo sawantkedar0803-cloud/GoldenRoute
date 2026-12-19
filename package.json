@@ -3,6 +3,7 @@
   "version": "2.2.0",
   "private": true,
   "scripts": {
+    "test:goldenroute": "ts-node -P tsconfig.scripts.json src/tests/goldenroute/engine.test.ts",
     "dev": "next dev",
     "build": "next build",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
