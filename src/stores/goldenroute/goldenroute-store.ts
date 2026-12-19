@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 
 import { createSnapshot } from "../../data/goldenroute/fixtures";
+import type { Reservation } from "../../lib/goldenroute/model";
 import {
   type EmergencyRequest,
   emergencySchema,
@@ -9,15 +10,11 @@ import {
   type Snapshot,
   snapshotSchema,
 } from "../../lib/goldenroute/model";
+import { checklist } from "../../lib/goldenroute/operations";
 import { type Recommendation, ranked, recommend } from "../../lib/goldenroute/recommendation";
 import { confirm, expire, requestHold } from "../../lib/goldenroute/reservation";
+import { type Data, decode } from "./session";
 
-type Data = {
-  snapshot: Snapshot;
-  emergencies: EmergencyRequest[];
-  destinations: Record<string, string>;
-  history: { at: number; event: string }[];
-};
 function initial(): Data {
   return { snapshot: createSnapshot(), emergencies: [], destinations: {}, history: [] };
 }
@@ -34,15 +31,44 @@ export function createGoldenRouteStore() {
   return createStore<ReturnType<typeof initialize>>(initialize);
 }
 function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => ReturnType<typeof derive>) {
-  function commit(event: string, changes: Partial<Data>) {
+  function commit(event: string, changes: Partial<Data>, hospitalId?: string, r?: Reservation) {
     const old = get();
     const snapshot = snapshotSchema.parse(changes.snapshot ?? old.snapshot);
-    const history = [...old.history, { at: snapshot.settings.now, event }];
+    const at = snapshot.settings.now;
+    const history = [...old.history];
+    if (event)
+      history.push({
+        at,
+        event,
+        hospitalId: r?.hospitalId ?? hospitalId,
+        emergencyId: r?.emergencyId,
+        reservationId: r?.id,
+      });
+    for (const [i, item] of snapshot.reservations.entries()) {
+      if (item.state === "expired" && old.snapshot.reservations[i]?.state !== "expired")
+        history.push({
+          at,
+          event: "Reservation expired",
+          hospitalId: item.hospitalId,
+          emergencyId: item.emergencyId,
+          reservationId: item.id,
+        });
+    }
     set(
       derive({
         snapshot,
         history,
-        emergencies: changes.emergencies ?? old.emergencies,
+        emergencies: (changes.emergencies ?? old.emergencies).map((e) => {
+          if (e.status === "completed" || e.status === "cancelled") return e;
+          if (snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed"))
+            return { ...e, status: "transport" as const };
+          if (
+            e.status === "transport" &&
+            old.snapshot.reservations.some((item) => item.emergencyId === e.id && item.state === "confirmed")
+          )
+            return { ...e, status: "active" as const };
+          return e;
+        }),
         destinations: changes.destinations ?? old.destinations,
       }),
     );
@@ -55,7 +81,7 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
   function updateSettings(patch: Partial<SimulationSettings>) {
     const s = get().snapshot;
     if (patch.now !== undefined && patch.now < s.settings.now) throw new Error("Clock cannot go backwards");
-    commit(`Simulation ${JSON.stringify(patch)}`, {
+    commit(Object.keys(patch).length === 1 && patch.now !== undefined ? "" : `Simulation ${JSON.stringify(patch)}`, {
       snapshot: expire({ ...s, settings: { ...s.settings, ...patch } }),
     });
   }
@@ -63,8 +89,11 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     const s = get().snapshot;
     const r = s.reservations.find((item) => item.id === reservationId);
     if (!r) return { ok: false, reason: "Unknown reservation" };
+    if (!["pending", "confirmed"].includes(r.state))
+      return { ok: false, reason: "This request was already processed." };
     const result = confirm(s, active(r.emergencyId), reservationId);
-    if (result.snapshot !== s) commit(`${result.reason} ${reservationId}`, { snapshot: result.snapshot });
+    if (result.snapshot !== s) commit("Accepted and reserved", { snapshot: result.snapshot }, r.hospitalId, r);
+    else if (!result.ok) commit(`Reservation conflict · ${result.reason}`, {}, r.hospitalId, r);
     return { ok: result.ok, reason: result.reason };
   }
   function updateHospitalResources(
@@ -72,7 +101,15 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     patch: Partial<
       Pick<
         Hospital,
-        "capacity" | "specialists" | "facilities" | "blood" | "preparation" | "open" | "suspended" | "connected"
+        | "capacity"
+        | "specialists"
+        | "facilities"
+        | "blood"
+        | "preparation"
+        | "open"
+        | "suspended"
+        | "connected"
+        | "workload"
       >
     >,
     verifyFullReport = false,
@@ -87,11 +124,15 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
             ...patch,
             verified: verifyFullReport,
             source: "manual" as const,
-            updatedAt: s.settings.now,
+            updatedAt: verifyFullReport ? s.settings.now : h.updatedAt,
             confirmedAt: verifyFullReport ? s.settings.now : null,
           },
     );
-    commit(`Resource report ${id}`, { snapshot: { ...s, hospitals } });
+    commit(
+      verifyFullReport ? "Availability verified" : `Updated ${Object.keys(patch).join(", ")}`,
+      { snapshot: { ...s, hospitals } },
+      id,
+    );
   }
   function canSelect(id: string, hospitalId: string) {
     active(id);
@@ -99,6 +140,66 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
   }
   return {
     ...derive(initial()),
+    restore(raw: string) {
+      set(derive(decode(raw)));
+    },
+    verifyAvailability(id: string) {
+      updateHospitalResources(id, {}, true);
+    },
+    updatePreparation(id: string, tasks: string[], preparation: NonNullable<Reservation["preparation"]>) {
+      const s = get().snapshot;
+      const r = s.reservations.find((x) => x.id === id && x.state === "confirmed");
+      if (!r) return false;
+      const allowed = checklist(active(r.emergencyId));
+      const checked = allowed.filter((t) => tasks.includes(t));
+      if (preparation === "Ready to receive" && checked.length !== allowed.length) return false;
+      commit(
+        `Preparation · ${preparation} (${checked.length}/${allowed.length})`,
+        {
+          snapshot: {
+            ...s,
+            reservations: s.reservations.map((x) => (x.id === id ? { ...x, preparation, tasks: checked } : x)),
+          },
+        },
+        r.hospitalId,
+        r,
+      );
+      return true;
+    },
+    markArrived(id: string) {
+      const s = get().snapshot;
+      const r = s.reservations.find((x) => x.id === id && x.state === "confirmed" && x.arrivedAt == null);
+      if (!r) return false;
+      commit(
+        "Patient arrived",
+        {
+          snapshot: {
+            ...s,
+            reservations: s.reservations.map((x) => (x.id === id ? { ...x, arrivedAt: s.settings.now } : x)),
+          },
+        },
+        r.hospitalId,
+        r,
+      );
+      return true;
+    },
+    restoreOccupancy(id: string) {
+      const s = get().snapshot;
+      const r = s.reservations.find((x) => x.id === id && x.state === "completed" && x.restoredAt == null);
+      if (!r) return false;
+      commit(
+        "Occupied capacity restored",
+        {
+          snapshot: {
+            ...s,
+            reservations: s.reservations.map((x) => (x.id === id ? { ...x, restoredAt: s.settings.now } : x)),
+          },
+        },
+        r.hospitalId,
+        r,
+      );
+      return true;
+    },
     createEmergency(input: EmergencyRequest) {
       const e = emergencySchema.parse(input);
       if (get().emergencies.some((item) => item.id === e.id)) throw new Error("Duplicate emergency");
@@ -138,41 +239,59 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
       const s = get().snapshot;
       if (!canSelect(id, hospitalId)) return undefined;
       const snapshot = requestHold(s, active(id), hospitalId, delay);
-      if (snapshot !== s) commit(`Pre-alert ${id} ${hospitalId}`, { snapshot });
+      if (snapshot !== s) commit("Pre-alert received", { snapshot }, hospitalId, snapshot.reservations.at(-1));
       return snapshot.reservations.find(
         (r) => r.emergencyId === id && r.hospitalId === hospitalId && ["pending", "confirmed"].includes(r.state),
       )?.id;
     },
     acceptEmergency,
-    rejectEmergency(id: string, hospitalId: string) {
-      active(id);
+    rejectEmergency(
+      id: string,
+      hospitalId: string,
+      reason = "Hospital declined this emergency.",
+      note = "",
+      requestId?: string,
+    ) {
       const s = get().snapshot;
-      const reservations = s.reservations.map((r) =>
-        r.emergencyId === id && r.hospitalId === hospitalId && ["pending", "confirmed"].includes(r.state)
-          ? { ...r, state: "cancelled" as const }
-          : r,
+      const r = s.reservations.find(
+        (x) =>
+          x.emergencyId === id &&
+          x.hospitalId === hospitalId &&
+          x.state === "pending" &&
+          (!requestId || x.id === requestId),
       );
-      const alerts = s.alerts.filter((a) => a.emergencyId !== id || a.hospitalId !== hospitalId);
+      if (!r || !reason.trim()) return false;
+      const rejection = [reason.trim(), note.trim()].filter(Boolean).join(" · ").slice(0, 260);
       const destinations = { ...get().destinations };
       if (destinations[id] === hospitalId) delete destinations[id];
-      commit(`Declined ${id} ${hospitalId}`, {
-        destinations,
-        snapshot: {
-          ...s,
-          reservations,
-          alerts: [...alerts, { emergencyId: id, hospitalId, at: s.settings.now, state: "rejected", delay: 0 }],
-        },
-      });
+      const reservations = s.reservations.map((x) =>
+        x.id === r.id ? { ...x, state: "cancelled" as const, rejection, decidedAt: s.settings.now } : x,
+      );
+      const alerts = s.alerts.map((a) =>
+        a.emergencyId === id && a.hospitalId === hospitalId
+          ? { ...a, state: "rejected" as const, reason: rejection, at: s.settings.now }
+          : a,
+      );
+      commit(`Declined · ${rejection}`, { destinations, snapshot: { ...s, reservations, alerts } }, hospitalId, r);
+      return true;
     },
     releaseReservation(id: string, state: "cancelled" | "released" | "completed" = "released") {
       const s = get().snapshot;
       const hold = s.reservations.find((r) => r.id === id);
       if (!hold || !(hold.state === "confirmed" || (hold.state === "pending" && state !== "completed"))) return;
-      const reservations = s.reservations.map((r) => (r.id === id ? { ...r, state } : r));
+      if (hold.arrivedAt != null && state !== "completed") return;
+      const reservations = s.reservations.map((r) =>
+        r.id === id ? { ...r, state, completedAt: state === "completed" ? s.settings.now : undefined } : r,
+      );
       const emergencies = get().emergencies.map((e) =>
         e.id === hold.emergencyId && state === "completed" ? { ...e, status: "completed" as const } : e,
       );
-      commit(`${state} ${id}`, { snapshot: expire({ ...s, reservations }), emergencies });
+      commit(
+        state === "completed" ? "Handover completed" : `Reservation ${state}`,
+        { snapshot: expire({ ...s, reservations }), emergencies },
+        hold.hospitalId,
+        hold,
+      );
     },
     selectDestination(id: string, hospitalId: string) {
       active(id);

@@ -23,7 +23,8 @@ export function time(ms: number) {
 }
 export function stateLabel(c: Candidate) {
   if (!c.rank && c.status === "ELIGIBLE") return "Unreachable";
-  return c.status.replaceAll("_", " ").toLowerCase();
+  if (c.status === "INELIGIBLE") return "Requirements not met";
+  return c.status === "VERIFICATION_REQUIRED" ? "Verification required" : "Eligible";
 }
 export function Choice<T extends string>({
   label,

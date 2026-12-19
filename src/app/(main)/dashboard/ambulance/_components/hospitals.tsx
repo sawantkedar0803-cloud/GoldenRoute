@@ -4,6 +4,7 @@ import { Hospital } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { checklist, duration } from "@/lib/goldenroute/operations";
 import { type Candidate, candidates, type Recommendation, ranked } from "@/lib/goldenroute/recommendation";
 import { useDraft, useGoldenRoute } from "@/stores/goldenroute/provider";
 
@@ -17,7 +18,6 @@ export function AlertStatus({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm" aria-live="polite">
       {records.map((r) => {
-        const a = s.alerts.find((x) => x.emergencyId === id && x.hospitalId === r.hospitalId);
         const h = s.hospitals.find((x) => x.id === r.hospitalId);
         return (
           <div key={r.id} className="flex flex-col items-start gap-1">
@@ -32,11 +32,21 @@ export function AlertStatus({ id }: { id: string }) {
                 </Button>
               </>
             )}
-            {r.state === "confirmed" && <p>Accepted · Reservation confirmed until {time(r.expiresAt)}</p>}
-            {a?.state === "rejected" && (
-              <p>Rejected · Hospital declined this emergency. Review the next eligible option.</p>
+            {r.state === "confirmed" && (
+              <>
+                <p>
+                  Accepted · Reservation confirmed ·{" "}
+                  {r.arrivedAt != null ? "Arrived" : `${duration(r.expiresAt - s.settings.now)} remaining`}
+                </p>
+                <p>
+                  Preparation · {r.preparation} · {r.tasks?.length ?? 0}/{r.request ? checklist(r.request).length : 0}{" "}
+                  tasks
+                </p>
+              </>
             )}
-            {!["pending", "confirmed"].includes(r.state) && <p>Request {r.state}</p>}
+            {r.state === "completed" && <p>Handover completed · {r.completedAt != null && time(r.completedAt)}</p>}
+            {r.rejection && <p>Rejected · {r.rejection}. Review the next eligible option.</p>}
+            {!r.rejection && !["pending", "confirmed", "completed"].includes(r.state) && <p>Request {r.state}</p>}
           </div>
         );
       })}
@@ -127,6 +137,12 @@ export function Hospitals({
   stale: boolean;
 }) {
   const [draft] = useDraft();
+  const completed = useGoldenRoute((s) =>
+    s.emergencies.some((e) => e.id === draft.request.id && e.status === "completed"),
+  );
+  const emptyText = completed
+    ? "Case closed after handover. Reset the demo for a new case."
+    : "Review and confirm requirements to rank hospitals.";
   const all = r ? candidates(r) : [];
   const nearest = all.find((c) => c.hospitalId === r?.baselines.nearest?.hospitalId);
   const destination = all.find((c) => c.hospitalId === actions.selected);
@@ -142,12 +158,12 @@ export function Hospitals({
         <CardDescription>
           {r
             ? `${r.evaluated} evaluated · ${ranked(r).length} eligible · ${r.verification.length} verify · ${r.ineligible.length} excluded · ${r.unreachable.length} unreachable`
-            : "Review and confirm requirements to rank hospitals."}
+            : emptyText}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <AlertStatus id={draft.request.id} />
-        {!r && (
+        {!r && !completed && (
           <div className="flex flex-col gap-2 rounded-lg border border-dashed p-4">
             <strong>{stale ? "Requirements changed" : "No hospital selected"}</strong>
             <p className="text-muted-foreground">
@@ -165,7 +181,8 @@ export function Hospitals({
                 <strong>Destination · {destination.name}</strong>
                 {!destination.rank && (
                   <p role="alert">
-                    Destination needs review. {destination.exclusionExplanation} Choose another eligible hospital.
+                    Destination needs review. {destination.exclusionExplanation} Resolve any active request before
+                    changing destination.
                   </p>
                 )}
                 <Button disabled={actions.locked || !destination.rank} onClick={send}>

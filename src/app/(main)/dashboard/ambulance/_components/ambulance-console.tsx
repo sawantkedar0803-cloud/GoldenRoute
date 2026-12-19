@@ -24,10 +24,13 @@ export function AmbulanceConsole() {
   const store = useGoldenRouteStore();
   const [draft, setDraft] = useDraft();
   const { id, ambulanceId, pickup } = draft.request;
+  const cases = useGoldenRoute((s) => s.emergencies);
+  const completed = cases.some((e) => e.id === id && e.status === "completed");
   const saved = useGoldenRoute((s) => s.results[id]);
   const selected = useGoldenRoute((s) => s.destinations[id]);
   const { settings, reservations } = useGoldenRoute((s) => s.snapshot);
-  const locked = reservations.some((r) => r.emergencyId === id && ["confirmed", "pending"].includes(r.state));
+  const locked =
+    completed || reservations.some((r) => r.emergencyId === id && ["confirmed", "pending"].includes(r.state));
   const result = draft.dirty ? undefined : saved;
   const all = useMemo(() => (result ? candidates(result) : []), [result]);
   const [focus, setFocus] = useState<string>();
@@ -127,6 +130,26 @@ export function AmbulanceConsole() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {cases.length > 1 && (
+            <NativeSelect
+              value={id}
+              aria-label="Active emergency"
+              onChange={(ev) => {
+                const e = cases.find((item) => item.id === ev.target.value);
+                if (e) {
+                  setDraft({ scenario: 0, request: e, dirty: false, confirmed: true });
+                  setFocus(undefined);
+                  show(undefined);
+                }
+              }}
+            >
+              {cases.map((e) => (
+                <NativeSelectOption key={e.id} value={e.id}>
+                  {e.id} · {e.ambulanceId}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          )}
           <NativeSelect aria-label="Load Scenario" value="" onChange={(e) => requestLoad(Number(e.target.value))}>
             <NativeSelectOption value="" disabled>
               Load Scenario

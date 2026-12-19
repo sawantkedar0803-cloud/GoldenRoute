@@ -132,6 +132,14 @@ export const reservationSchema = z
     createdAt: time,
     confirmedAt: time.nullable(),
     expiresAt: time,
+    request: emergencySchema.optional(),
+    preparation: z.enum(["Pending", "Preparing", "Ready to receive"]).optional(),
+    tasks: z.array(z.string().max(100)).optional(),
+    arrivedAt: time.optional(),
+    completedAt: time.optional(),
+    restoredAt: time.optional(),
+    rejection: z.string().max(260).optional(),
+    decidedAt: time.optional(),
     state: z.enum(["pending", "confirmed", "released", "expired", "cancelled", "completed"]),
   })
   .refine(
@@ -148,6 +156,7 @@ export const alertSchema = z.strictObject({
   state: z.enum(["pending", "accepted", "rejected"]),
   at: time,
   delay: count,
+  reason: z.string().max(260).optional(),
 });
 export type PreAlert = z.infer<typeof alertSchema>;
 export const snapshotSchema = z
@@ -175,7 +184,7 @@ export const snapshotSchema = z
     }
     const active = new Set<string>();
     for (const r of s.reservations) {
-      if (r.state !== "confirmed" || r.expiresAt <= s.settings.now) continue;
+      if (r.state !== "confirmed" || (r.arrivedAt == null && r.expiresAt <= s.settings.now)) continue;
       if (active.has(r.emergencyId)) invalid("Duplicate active reservation");
       active.add(r.emergencyId);
     }

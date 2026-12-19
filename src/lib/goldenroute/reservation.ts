@@ -5,7 +5,9 @@ import type { EmergencyRequest, Reservation, Snapshot } from "./model";
 export function expire(s: Snapshot): Snapshot {
   const reservations = s.reservations.map(
     (r): Reservation =>
-      ["pending", "confirmed"].includes(r.state) && r.expiresAt <= s.settings.now ? { ...r, state: "expired" } : r,
+      r.arrivedAt == null && ["pending", "confirmed"].includes(r.state) && r.expiresAt <= s.settings.now
+        ? { ...r, state: "expired" }
+        : r,
   );
   return {
     ...s,
@@ -39,6 +41,7 @@ export function requestHold(s: Snapshot, e: EmergencyRequest, hospitalId: string
     emergencyId: e.id,
     hospitalId,
     resources: e.resources,
+    request: e,
     createdAt: now,
     confirmedAt: null,
     expiresAt: now + expiryMinutes * minute,
@@ -58,12 +61,24 @@ export function confirm(s: Snapshot, e: EmergencyRequest, id: string) {
     return { ok: false, reason: "Missing or expired request", snapshot: s };
   if (hold.state === "confirmed") return { ok: true, reason: "Already confirmed", snapshot: s };
   if (hold.state !== "pending") return { ok: false, reason: "Inactive request", snapshot: s };
+  if (!s.alerts.some((a) => a.emergencyId === e.id && a.hospitalId === hospital.id && a.state === "pending"))
+    return { ok: false, reason: "Request is no longer pending", snapshot: s };
+  if (hold.request && JSON.stringify(hold.request) !== JSON.stringify(e))
+    return { ok: false, reason: "Requirements changed. Request a new pre-alert.", snapshot: s };
   const check = eligibility(hospital, e, s);
   if (!check.requiredResourceMatch)
     return { ok: false, reason: check.reasons.map((r) => r.message).join(" "), snapshot: s };
   const { now, expiryMinutes } = s.settings;
   const reservations = s.reservations.map((r): Reservation => {
-    if (r.id === id) return { ...r, state: "confirmed", confirmedAt: now, expiresAt: now + expiryMinutes * minute };
+    if (r.id === id)
+      return {
+        ...r,
+        state: "confirmed",
+        confirmedAt: now,
+        preparation: "Pending",
+        tasks: [],
+        expiresAt: now + expiryMinutes * minute,
+      };
     return r.emergencyId === e.id && r.state === "pending" ? { ...r, state: "cancelled" } : r;
   });
   const snapshot = expire({

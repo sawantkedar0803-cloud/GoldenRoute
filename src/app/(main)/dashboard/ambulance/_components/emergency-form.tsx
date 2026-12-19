@@ -196,7 +196,9 @@ export function EmergencyForm({ reset, matched, locked }: { reset: () => void; m
               />
             </fieldset>
             {locked && (
-              <p className="text-sm">Resolve the active request to edit this case. Previous alerts stay in history.</p>
+              <p className="text-sm">
+                This case is locked. Resolve active requests before editing, or reset after handover.
+              </p>
             )}
             {error && (
               <p role="alert" className="text-destructive text-sm">

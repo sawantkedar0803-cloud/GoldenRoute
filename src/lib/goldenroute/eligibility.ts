@@ -1,8 +1,12 @@
 import { type EmergencyRequest, type Hospital, type Reservation, resources, type Snapshot } from "./model";
+import { shortage } from "./operations";
 import { freshness } from "./readiness";
 
 export function consumes(r: Reservation, now: number) {
-  return r.state === "completed" || (r.state === "confirmed" && r.expiresAt > now);
+  return (
+    (r.state === "completed" && r.restoredAt == null) ||
+    (r.state === "confirmed" && (r.arrivedAt != null || r.expiresAt > now))
+  );
 }
 export function effectiveCapacity(h: Hospital, s: Snapshot, own?: string) {
   const holds = s.reservations.filter(
@@ -36,7 +40,8 @@ export function eligibility(h: Hospital, e: EmergencyRequest, s: Snapshot) {
     );
   const related = (a: { hospitalId: string; emergencyId: string }) => a.hospitalId === h.id && a.emergencyId === e.id;
   const alert = s.alerts.filter(related).at(-1);
-  if (alert?.state === "rejected") exclude("REJECTED", "intake", "Hospital declined this emergency.", true);
+  if (alert?.state === "rejected")
+    exclude("REJECTED", "intake", alert.reason ?? "Hospital declined this emergency.", true);
   if (!h.open) exclude("EMERGENCY_DEPARTMENT_CLOSED", "department", "Emergency department closed.");
   if (h.suspended) exclude("INTAKE_SUSPENDED", "intake", "Intake suspended.");
   const free = effectiveCapacity(h, s, e.id);
@@ -46,17 +51,20 @@ export function eligibility(h: Hospital, e: EmergencyRequest, s: Snapshot) {
     const value = free[key];
     if (value === null) unknown(key);
     else if (value < need) {
-      const reserved = (h.capacity[key].available ?? 0) >= need;
+      const reserved =
+        (h.capacity[key].available ?? 0) >= need &&
+        s.reservations.some(
+          (r) =>
+            r.hospitalId === h.id &&
+            r.emergencyId !== e.id &&
+            r.state === "confirmed" &&
+            consumes(r, s.settings.now) &&
+            r.resources[key],
+        );
       exclude(
         reserved ? "RESOURCE_RESERVED" : `${key.toUpperCase()}_UNAVAILABLE`,
         key,
-        (key === "icu" ? "ICU" : key) +
-          " requires " +
-          need +
-          ", " +
-          value +
-          " free." +
-          (reserved ? " Capacity already allocated." : ""),
+        shortage(key, need, value, reserved),
       );
     }
   }
@@ -96,7 +104,10 @@ export function eligibility(h: Hospital, e: EmergencyRequest, s: Snapshot) {
     mobilisation,
     alert: alert ?? null,
     reservationStatus:
-      reservation && ["pending", "confirmed"].includes(reservation.state) && reservation.expiresAt <= s.settings.now
+      reservation &&
+      reservation.arrivedAt == null &&
+      ["pending", "confirmed"].includes(reservation.state) &&
+      reservation.expiresAt <= s.settings.now
         ? "expired"
         : (reservation?.state ?? "none"),
   };
