@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:goldenroute": "ts-node -P tsconfig.scripts.json src/tests/goldenroute/suite.ts",
+    "benchmark:goldenroute": "ts-node -P tsconfig.scripts.json src/scripts/benchmark.ts",
     "dev": "next dev",
     "build": "next build",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",

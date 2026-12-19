@@ -1,5 +1,5 @@
-import { recommend } from "../../lib/goldenroute/recommendation";
 import { createGoldenRouteStore } from "../../stores/goldenroute/goldenroute-store";
+import { encode } from "../../stores/goldenroute/session";
 import { scenarioSeed } from "./scenario-seed";
 
 export const scenarios = [
@@ -28,7 +28,9 @@ export function runScenario(number: number) {
   let emergency = first;
   switch (number) {
     case 2: {
-      after = recommend(seed);
+      actions.resetSimulation(seed.snapshot);
+      actions.createEmergency(first);
+      after = actions.evaluateHospitals(first.id);
       break;
     }
     case 4:
@@ -58,5 +60,13 @@ export function runScenario(number: number) {
       break;
   }
   if (number !== 2) after = actions.evaluateHospitals(emergency.id);
-  return { name: scenarios[number - 1], emergency, before, after, confirmations, history: store.getState().history };
+  return {
+    session: encode(store.getState()),
+    name: scenarios[number - 1],
+    emergency,
+    before,
+    after,
+    confirmations,
+    history: store.getState().history,
+  };
 }
