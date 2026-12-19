@@ -9,7 +9,7 @@ import {
   type Snapshot,
   snapshotSchema,
 } from "../../lib/goldenroute/model";
-import { type Recommendation, recommend } from "../../lib/goldenroute/recommendation";
+import { type Recommendation, ranked, recommend } from "../../lib/goldenroute/recommendation";
 import { confirm, expire, requestHold } from "../../lib/goldenroute/reservation";
 
 type Data = {
@@ -93,6 +93,10 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     );
     commit(`Resource report ${id}`, { snapshot: { ...s, hospitals } });
   }
+  function canSelect(id: string, hospitalId: string) {
+    active(id);
+    return ranked(get().results[id]).some((c) => c.hospitalId === hospitalId);
+  }
   return {
     ...derive(initial()),
     createEmergency(input: EmergencyRequest) {
@@ -109,7 +113,12 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
         )
       )
         throw new Error("Resolve existing requests before editing");
-      commit(`Updated ${e.id}`, { emergencies: get().emergencies.map((item) => (item.id === e.id ? e : item)) });
+      const destinations = { ...get().destinations };
+      delete destinations[e.id];
+      commit(`Updated ${e.id}`, {
+        destinations,
+        emergencies: get().emergencies.map((item) => (item.id === e.id ? e : item)),
+      });
     },
     updateHospitalResources,
     updateSpecialistAvailability(
@@ -127,6 +136,7 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     },
     sendPreAlert(id: string, hospitalId: string, delay = 0) {
       const s = get().snapshot;
+      if (!canSelect(id, hospitalId)) return undefined;
       const snapshot = requestHold(s, active(id), hospitalId, delay);
       if (snapshot !== s) commit(`Pre-alert ${id} ${hospitalId}`, { snapshot });
       return snapshot.reservations.find(
@@ -166,15 +176,15 @@ function initialize(set: (value: ReturnType<typeof derive>) => void, get: () => 
     },
     selectDestination(id: string, hospitalId: string) {
       active(id);
-      if (!get().snapshot.hospitals.some((h) => h.id === hospitalId)) throw new Error("Unknown destination");
+      if (!canSelect(id, hospitalId)) throw new Error("Select an eligible, reachable hospital");
       commit(`Crew selected ${id} ${hospitalId}`, { destinations: { ...get().destinations, [id]: hospitalId } });
     },
     updateSettings,
     expireReservations(now: number) {
       updateSettings({ now });
     },
-    resetSimulation() {
-      set(derive(initial()));
+    resetSimulation(seed?: Snapshot) {
+      set(derive({ ...initial(), snapshot: snapshotSchema.parse(seed ?? createSnapshot()) }));
     },
   };
 }

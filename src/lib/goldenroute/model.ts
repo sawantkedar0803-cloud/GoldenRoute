@@ -120,6 +120,7 @@ export const settingsSchema = z.strictObject({
   closed: z.array(z.enum(corridors)),
   conditions: z.partialRecord(z.enum(corridors), traffic),
   expiryMinutes: z.int().positive().max(1440),
+  comparison: z.strictObject({ pickup: point, minutes: z.record(z.string(), count) }).optional(),
 });
 export type SimulationSettings = z.infer<typeof settingsSchema>;
 export const reservationSchema = z

@@ -106,3 +106,9 @@ export function recommend(input: RecommendationInput, provider: RoutingProvider 
   };
 }
 export type Recommendation = ReturnType<typeof recommend>;
+export function ranked(r: Recommendation) {
+  return r.primary ? [r.primary, ...r.backups, ...r.remaining] : [];
+}
+export function candidates(r: Recommendation) {
+  return [...ranked(r), ...r.verification, ...r.ineligible, ...r.unreachable];
+}

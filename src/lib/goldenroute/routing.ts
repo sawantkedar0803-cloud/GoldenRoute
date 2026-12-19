@@ -23,10 +23,18 @@ export type RoutingProvider = (
 export const localRoute: RoutingProvider = (pickup, h, s) => {
   const estimatedRoadDistanceKm = haversine(pickup, h.coordinates) * policy.roadFactor;
   const factor = policy.traffic[s.conditions[h.corridor] ?? s.traffic];
+  const demo = s.comparison;
+  const fixed =
+    demo && demo.pickup.latitude === pickup.latitude && demo.pickup.longitude === pickup.longitude
+      ? demo.minutes[h.id]
+      : undefined;
   return {
     routingSource: "DEMO_ESTIMATE",
     estimatedRoadDistanceKm,
-    estimatedTravelMinutes: Math.ceil((60 * estimatedRoadDistanceKm * factor) / policy.speed),
+    estimatedTravelMinutes:
+      fixed === undefined
+        ? Math.ceil((60 * estimatedRoadDistanceKm * factor) / policy.speed)
+        : Math.ceil(fixed * factor),
   };
 };
 export function travel(pickup: Point, h: Hospital, s: SimulationSettings, provider: RoutingProvider) {

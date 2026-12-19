@@ -37,12 +37,13 @@ export function readiness(travel: number, preparation: number, mobilisation: num
   const elapsed = accepted ? (now - alert.at) / minute : 0;
   const delay = alert?.delay ?? 0;
   const remaining = (duration: number) => Math.max(0, Math.ceil(delay + duration - elapsed));
+  const provisional = delay ? `provisional start after ${delay} min` : "assuming immediate preparation";
   const preparationMinutes = remaining(preparation);
   const specialistMinutes = mobilisation ? remaining(mobilisation) : 0;
   return {
     preparationMinutes,
     specialistMinutes,
     estimatedReadyMinutes: Math.max(travel, preparationMinutes, specialistMinutes),
-    assumption: accepted ? "acknowledged preparation" : `provisional start after ${delay} min`,
+    assumption: accepted ? "acknowledged preparation" : provisional,
   };
 }

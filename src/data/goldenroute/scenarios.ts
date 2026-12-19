@@ -1,7 +1,6 @@
 import { recommend } from "../../lib/goldenroute/recommendation";
-import { localRoute } from "../../lib/goldenroute/routing";
 import { createGoldenRouteStore } from "../../stores/goldenroute/goldenroute-store";
-import { sampleEmergency } from "./fixtures";
+import { scenarioSeed } from "./scenario-seed";
 
 export const scenarios = [
   "Nearest failure",
@@ -20,12 +19,8 @@ export function runScenario(number: number) {
   if (!Number.isInteger(number) || !scenarios[number - 1]) throw new Error("Choose scenario 1 to 10");
   const store = createGoldenRouteStore();
   const actions = store.getState();
-  const snapshot = actions.snapshot;
-  const sites = snapshot.hospitals;
-  const conflictSite = [4, 10].includes(number) ? sites[4] : undefined;
-  const first = sampleEmergency(number === 3 ? sites[2] : conflictSite);
-  if (number === 5) first.resources = { emergencyBed: 1 };
-  if (number === 8) first.resources = { icu: 9 };
+  const seed = scenarioSeed(number);
+  const first = seed.emergency;
   actions.createEmergency(first);
   const before = actions.evaluateHospitals(first.id);
   let after = before;
@@ -33,11 +28,7 @@ export function runScenario(number: number) {
   let emergency = first;
   switch (number) {
     case 2: {
-      const pair = { ...snapshot, hospitals: sites.filter((h) => ["H004", "H002"].includes(h.id)) };
-      after = recommend({ snapshot: pair, emergency: first }, (p, h, s) => ({
-        ...localRoute(p, h, s),
-        estimatedTravelMinutes: h.id === "H004" ? 7 : 12,
-      }));
+      after = recommend(seed);
       break;
     }
     case 4:
@@ -53,10 +44,8 @@ export function runScenario(number: number) {
       break;
     }
     case 5:
-      actions.updateSettings({ closed: ["Kurla"] });
-      break;
     case 6:
-      actions.updateSettings({ traffic: "peak", conditions: { "Sion-Panvel": "severe" } });
+      actions.updateSettings(seed.snapshot.settings);
       break;
     case 7:
       if (before.primary) {
