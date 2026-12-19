@@ -1,7 +1,5 @@
 import Link from "next/link";
 
-import { APP_CONFIG } from "@/config/app-config";
-
 import { KobbeLiveVisitors } from "./kobbe-live-visitors";
 
 const includedScreens = [
@@ -50,16 +48,6 @@ export function Overview() {
             <p className="text-muted-foreground text-sm leading-6">
               Customize the fonts, themes, content width, navbar, and sidebar layout. Each edition stays native to its
               foundation while keeping the design consistent.
-            </p>
-            <p className="text-muted-foreground text-sm leading-6">
-              For setup instructions, refer to the{" "}
-              <a
-                href={`${APP_CONFIG.repository}#getting-started`}
-                className="text-foreground underline underline-offset-4"
-              >
-                setup guide on GitHub
-              </a>
-              .
             </p>
             <p className="text-muted-foreground text-sm leading-6">
               If you&apos;re looking for individual blocks, please refer to{" "}

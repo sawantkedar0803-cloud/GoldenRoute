@@ -12,20 +12,24 @@ import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provi
 
 import "./globals.css";
 
+const metadataBase = APP_CONFIG.url ? new URL(APP_CONFIG.url) : new URL("https://example.invalid");
+
 export const metadata: Metadata = {
-  metadataBase: new URL(APP_CONFIG.url),
+  metadataBase,
   applicationName: APP_CONFIG.name,
-  authors: [{ name: "Arham Khan", url: "https://github.com/arhamkhnz" }],
   title: APP_CONFIG.meta.title,
   description: APP_CONFIG.meta.description,
   openGraph: {
     type: "website",
     siteName: APP_CONFIG.name,
-    locale: "en_US",
+    locale: "en_IN",
+    title: APP_CONFIG.meta.title,
+    description: APP_CONFIG.meta.description,
   },
   twitter: {
     card: "summary_large_image",
-    creator: "@arhamkhnz",
+    title: APP_CONFIG.meta.title,
+    description: APP_CONFIG.meta.description,
   },
 };
 
@@ -45,21 +49,6 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       suppressHydrationWarning
     >
       <head>
-        {/* Kobbe tracker */}
-        <script src="https://app.kobbe.io/tracker.js" data-token="967b2b66.0cQxFz4LywCUBPMq12rKvKbdUkkFqxzp" defer />
-        {/* Google tag (gtag.js) */}
-        <script async src="https://www.googletagmanager.com/gtag/js?id=G-JSJE619NQN" />
-        <script
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: static Google tag initialization supplied by the site owner
-          dangerouslySetInnerHTML={{
-            __html: `
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              gtag('js', new Date());
-              gtag('config', 'G-JSJE619NQN');
-            `,
-          }}
-        />
         {/* Applies theme and layout preferences on load to avoid flicker and unnecessary server rerenders. */}
         <ThemeBootScript />
       </head>

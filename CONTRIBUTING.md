@@ -1,127 +1,68 @@
-# Contributing to Studio Admin
+# Contributing to GoldenRoute AI
 
-Thanks for showing interest in improving **Studio Admin** (repo: `next-shadcn-admin-dashboard`).  
-This guide will help you set up your environment and understand how to contribute.
+GoldenRoute is an academic emergency facility recommendation prototype built on the MIT-licensed Studio Admin UI foundation.
 
----
+Keep changes focused, factual and safe. Do not add real patient data, real dispatch behavior or clinical claims.
 
-## Overview
+## Before changing code
 
-This project is built with **Next.js 16**, **TypeScript**, **Tailwind CSS v4**, and **Shadcn UI**.  
-The goal is to keep the codebase modular, scalable, and easy to extend.
+1. Read `AGENTS.md`.
+2. Read the relevant `docs/goldenroute` phase report.
+3. Inspect the closest existing route and local component before editing.
+4. Preserve the existing Studio Admin visual styling, layout and light/dark theme switcher.
+5. Do not modify recommendation policy unless the requested change explicitly requires it.
+6. Do not regenerate benchmark evidence unless explicitly requested.
 
----
+## Local setup
 
-## Project Layout
-
-We use a **colocation-based file system**. Each feature keeps its own pages, components, and logic.
-
-```
-src
-├── app               # Next.js routes (App Router)
-│   ├── (auth)        # Auth layouts & screens
-│   ├── (main)        # Main dashboard routes
-│   │   └── (dashboard)
-│   │       ├── crm
-│   │       ├── finance
-│   │       ├── default
-│   │       └── ...
-│   └── layout.tsx
-├── components        # Shared UI components
-├── hooks             # Reusable hooks
-├── lib               # Config & utilities
-├── styles            # Tailwind / theme setup
-└── types             # TypeScript definitions
+```powershell
+npm install
+npm run dev
 ```
 
-If you’d like a more detailed example of this setup, check out the [Next Colocation Template](https://github.com/arhamkhnz/next-colocation-template), where the full structure is explained with examples.
+Open `http://localhost:3000`.
 
----
+On Windows, `npm.cmd` can be used in place of `npm`.
 
-## Getting Started
+## Project structure
 
-### Fork and Clone the Repository
+- `src/app/(main)/dashboard` — dashboard routes
+- `src/app/(main)/dashboard/<screen>/_components` — route-local components
+- `src/lib/goldenroute` — recommendation, routing, readiness and operational logic
+- `src/stores/goldenroute` — shared Zustand provider and store
+- `src/data/goldenroute` — fictional fixtures and scenarios
+- `src/tests/goldenroute` — regression suite
+- `docs/goldenroute` — architecture, phase, benchmark and QA documentation
 
-1. Fork the Repository
-   
-   Click [here](https://github.com/arhamkhnz/next-shadcn-admin-dashboard/fork) to fork the repository.
+Keep feature code close to its owning route. Do not move route-specific code into shared directories preemptively.
 
-2. Clone the Repository  
-   ```bash
-   git clone https://github.com/YOUR_USERNAME/next-shadcn-admin-dashboard.git
-   ```
-   
-3. Navigate into the Project  
-   ```bash
-   cd next-shadcn-admin-dashboard
-   ```
+## Validation
 
-4. **Install dependencies**
-   ```bash
-   npm install
-   ```
+Run the smallest relevant check first:
 
-5. **Run the dev server**
-   ```bash
-   npm run dev
-   ```
-   App will be available at [http://localhost:3000](http://localhost:3000).
+```powershell
+npm.cmd run test:goldenroute
+npx.cmd tsc --noEmit
+npm.cmd run lint
+npm.cmd run check
+npm.cmd run build
+```
 
----
+Do not run `check:fix` or repository-wide formatting unless explicitly requested.
 
-## Contribution Flow
+## Change guidelines
 
-- Always create a new branch before working on changes:
-  ```bash
-  git checkout -b feature/my-update
-  ```
+- Use TypeScript strict types and existing `@/` imports.
+- Preserve existing component and state patterns.
+- Keep server pages small and move browser-dependent behavior into client components.
+- Use semantic theme tokens and existing UI primitives.
+- Add focused tests for behavior that is newly introduced or fixed.
+- Do not weaken tests or alter benchmark evidence to make a check pass.
+- Do not add dependencies without a demonstrated need.
+- Do not commit secrets or real patient information.
 
-- Use clear commit messages:
-  ```bash
-  git commit -m "feat: add finance dashboard screen"
-  ```
+## Attribution and license
 
-- Open a Pull Request once ready.
-- If your change adds a new UI screen or component, include a screenshot in your PR description.
+The original Studio Admin template is MIT licensed and attributed to Mohammed Arham Khan in `LICENSE`. Preserve the license notice and copyright in copies or substantial portions of the software.
 
----
-
-## Where to Contribute
-
-- **External Pages**: Landing pages or other non-dashboard routes → `src/app/(external)/`  
-- **Auth Screens**: Login, register, and authentication layouts → `src/app/(main)/auth/`  
-- **Dashboard Screens**: Feature dashboards like CRM, Finance, Analytics → `src/app/(main)/dashboard/`
-- **Components**: Reusable UI goes in `src/components/`  
-- **Hooks**: Custom logic goes in `src/hooks/`  
-- **Themes**: New presets under `src/styles/presets/`  
-
----
-
-## Guidelines
-
-- Prefer **TypeScript types** over `any`
-- Husky pre-commit hooks are enabled - linting and formatting run automatically when you commit, and if there are errors the commit will be blocked until they are fixed. 
-- Follow **Shadcn UI** style & Tailwind v4 conventions
-- Keep accessibility in mind (ARIA, keyboard nav)
-- Use clear commit messages with conventional prefixes (`feat:`, `fix:`, `chore:`, etc.)
-- Avoid unnecessary dependencies — prefer existing utilities where possible
-
----
-
-## Submitting PRs
-
-- Open a Pull Request once your changes are ready.  
-- Ensure your branch is up to date with `main` before submitting.  
-- Reference any related issue in your PR for context.
-
----
-
-## Questions & Support
-
-- Report bugs, suggestions, or issues via [GitHub Issues](https://github.com/arhamkhnz/next-shadcn-admin-dashboard/issues)
-
----
-
-Your contributions keep this project growing. 🚀
-
-**Happy Vibe Coding!**
+GoldenRoute-specific changes must not claim sole authorship of inherited template code.

@@ -1,5 +1,5 @@
 {
-  "name": "studio-admin",
+  "name": "goldenroute-ai",
   "version": "2.2.0",
   "private": true,
   "scripts": {
@@ -7,7 +7,6 @@
     "benchmark:goldenroute": "ts-node -P tsconfig.scripts.json src/scripts/benchmark.ts",
     "dev": "next dev",
     "build": "next build",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "start": "next start",
     "lint": "biome lint",
     "format": "biome format --write",

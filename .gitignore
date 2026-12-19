@@ -27,7 +27,13 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
-.env*.local
+.env*
+!.env.example
+*.key
+*.pfx
+*.log
+/playwright-report/
+/test-results/
 
 # vercel
 .vercel

@@ -4,6 +4,9 @@ const nextConfig = {
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
+  async rewrites() {
+    return [{ source: "/favicon.ico", destination: "/apple-icon" }];
+  },
   async redirects() {
     return [
       {
